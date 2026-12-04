@@ -3,7 +3,7 @@
 # 用法：bash deploy.sh
 #
 # 前置条件：
-#   1. 已把整个项目上传到 ECS（例如 /opt/wxmp-video-downloader）
+#   1. 已把整个项目上传到你的服务器（例如 /opt/wxmp-video-downloader）
 #   2. 已在项目根目录创建 cloud/.env（参考 cloud/.env.example 填写）
 #   3. 安全组已放行 80（HTTP）；若用 HTTPS 还需 443
 #   4. 本项目代码不需要任何云平台 AK/密钥；请用云平台 RAM 角色等最小权限方式管理你的服务器
