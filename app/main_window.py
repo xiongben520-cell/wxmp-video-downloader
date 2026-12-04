@@ -98,6 +98,13 @@ class SettingsDialog(QDialog):
         self.check_range.setChecked(config.use_range)
         self.check_auto = QCheckBox("捕获后自动下载")
         self.check_auto.setChecked(config.auto_download)
+        self.combo_browser = QComboBox()
+        self.combo_browser.addItem("不读取浏览器 Cookie", "")
+        for name, label in (("chrome", "Chrome"), ("edge", "Edge"), ("firefox", "Firefox")):
+            self.combo_browser.addItem(label, name)
+        idx = self.combo_browser.findData(config.cookie_browser)
+        if idx >= 0:
+            self.combo_browser.setCurrentIndex(idx)
 
         form = QFormLayout()
         form.addRow("URL 包含关键字（逗号分隔）:", self.edit_include)
@@ -107,6 +114,7 @@ class SettingsDialog(QDialog):
         form.addRow("代理端口:", self.spin_port)
         form.addRow("Referer:", self.edit_referer)
         form.addRow("User-Agent:", self.edit_ua)
+        form.addRow("抖音游客Cookie浏览器:", self.combo_browser)
         form.addRow("", self.check_range)
         form.addRow("", self.check_auto)
 
@@ -212,6 +220,7 @@ class SettingsDialog(QDialog):
         config.header_ua = self.edit_ua.text().strip() or config.header_ua
         config.use_range = self.check_range.isChecked()
         config.auto_download = self.check_auto.isChecked()
+        config.cookie_browser = str(self.combo_browser.currentData() or "")
 
 
 def _split_keywords(text: str) -> list[str]:
@@ -433,7 +442,10 @@ class MainWindow(QWidget):
             return
         from engine.contracts import ParseOptions
 
-        options = ParseOptions(prefer_quality=getattr(self.config, "prefer_quality", "") or "")
+        options = ParseOptions(
+            prefer_quality=getattr(self.config, "prefer_quality", "") or "",
+            cookie_browser=getattr(self.config, "cookie_browser", "") or "",
+        )
         self._parse_bridge = ParserBridge(text, options, self)
         self._parse_bridge.parsed.connect(self.on_parsed)
         self._parse_bridge.parse_error.connect(lambda m: self.log(m, "ERROR"))

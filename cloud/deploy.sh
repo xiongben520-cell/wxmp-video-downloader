@@ -105,6 +105,14 @@ echo "    服务状态: $(sudo systemctl is-active "$SERVICE_NAME")"
 
 echo "==> [4/6] 配置 Nginx 反向代理"
 NGINX_CONF="/etc/nginx/conf.d/${SERVICE_NAME}.conf"
+# Ubuntu 自带 sites-enabled/default 占用 80 端口 default_server；
+# 备份必须移出 sites-enabled（nginx 会加载目录内所有文件），rollback.sh 可恢复
+UBUNTU_DEFAULT="/etc/nginx/sites-enabled/default"
+UBUNTU_BAK="/etc/nginx/default.bak.wxmp"
+if [ -f "$UBUNTU_DEFAULT" ] && grep -q "default_server" "$UBUNTU_DEFAULT" 2>/dev/null; then
+  sudo mv "$UBUNTU_DEFAULT" "$UBUNTU_BAK"
+  echo "    已备份并禁用 Ubuntu 默认站点（备份：$UBUNTU_BAK）"
+fi
 sudo tee "$NGINX_CONF" > /dev/null <<'EOF'
 server {
     listen 80 default_server;

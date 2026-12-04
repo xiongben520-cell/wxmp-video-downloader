@@ -69,6 +69,7 @@ class AppConfig:
     cert_installed: bool = False
     wx_logged_in: bool = False      # 视频号元宝登录态状态（只存布尔，不存凭据）
     prefer_quality: str = ""        # 视频号画质偏好：h264 / h265
+    cookie_browser: str = ""        # 抖音游客 Cookie 来源浏览器："chrome"/"edge"/"firefox"
 
     def to_dict(self) -> dict[str, Any]:
         """转换为可 JSON 序列化的字典。"""

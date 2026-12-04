@@ -49,7 +49,14 @@ def expand_short_url(url: str, timeout: int = 15) -> str:
 
 
 def extract_media(url: str, options: ParseOptions) -> list:
-    """用 yt-dlp 解析出媒体候选列表。抛出的异常由 parse() 统一捕获。"""
+    """用 yt-dlp 解析出媒体候选列表。抛出的异常由 parse() 统一捕获。
+
+    实证说明（2026-12）：抖音对无 Cookie 请求把短链 302 到首页壳页，
+    游客 Cookie（浏览器访问 douyin.com 自动种下的 s_v_web_id 等）是唯一免登录通道：
+    - cookie_browser 非空 → yt-dlp 直接读本机浏览器 Cookie（桌面版首选）
+    - douyin_cookie 非空 → 用内存临时 Cookie 文件（云端/手动提供）
+    - 两者都空 → 无 Cookie 直连（当前大概率失败，返回 need_login）
+    """
     import yt_dlp  # 延迟导入
 
     ydl_opts = {
@@ -64,10 +71,14 @@ def extract_media(url: str, options: ParseOptions) -> list:
             "Accept-Language": "zh-CN,zh;q=0.9",
         },
     }
+    browser = (options.cookie_browser or "").strip().lower()
+    if browser:
+        # 游客 Cookie：只读不写，无需抖音登录
+        ydl_opts["cookiesfrombrowser"] = (browser,)
     cookie = (options.douyin_cookie or "").strip()
     tmpfile = None
     try:
-        if cookie:
+        if cookie and not browser:
             # Cookie 只进内存临时文件，用后即删，不落仓库
             tmp = tempfile.NamedTemporaryFile(
                 mode="w", suffix=".txt", delete=False, encoding="utf-8"
@@ -119,21 +130,31 @@ def extract_media(url: str, options: ParseOptions) -> list:
 
 
 def parse(url: str, options: ParseOptions = None) -> ParseResult:
-    """解析抖音链接。任何失败都转为 ok=False 的结构化结果。"""
+    """解析抖音链接。任何失败都转为 ok=False 的结构化结果。
+
+    流程：原 URL 直接喂 yt-dlp（extractor 自带短链处理）→
+    失败且为短链时展开重试一次 → 仍失败则按错误类型给 need_login 引导。
+    """
     options = options or ParseOptions()
     result = ParseResult(ok=False, kind=UrlKind.DOUYIN, message="", source_url=url)
 
+    last_error = ""
     final_url = url
     try:
-        # 1) 短链展开（失败则原样再试）
-        if _short_url(url):
-            try:
-                final_url = expand_short_url(url, timeout=options.timeout)
-            except Exception:
-                final_url = url
+        # 1) 原链直喂 yt-dlp
+        try:
+            candidates = extract_media(url, options)
+            final_url = url
+        except Exception as first_err:  # noqa: BLE001
+            last_error = str(first_err)
+            # 2) 短链展开后重试（展开后若落首页，yt-dlp 会再报 Unsupported，走失败分支）
+            if _short_url(url):
+                try:
+                    final_url = expand_short_url(url, timeout=options.timeout)
+                except Exception:
+                    final_url = url
+                candidates = extract_media(final_url, options)
 
-        # 2) yt-dlp 解析
-        candidates = extract_media(final_url, options)
         result.ok = True
         result.message = "解析成功，直链约 2 小时内有效，将立即下载"
         result.source_url = final_url
@@ -143,11 +164,23 @@ def parse(url: str, options: ParseOptions = None) -> ParseResult:
         ).strftime("%Y-%m-%d %H:%M UTC")
         return result
     except Exception as exc:  # noqa: BLE001 —— 统一降级，不抛裸异常
-        msg = str(exc) or exc.__class__.__name__
+        msg = last_error or str(exc) or exc.__class__.__name__
         lowered = msg.lower()
         if any(k in lowered for k in ("cookie", "login", "sign in", "fresh cookies")):
             result.need_login = True
-            result.message = "抖音解析需要登录态：请在设置中提供抖音 Cookie 后重试"
+            result.message = (
+                "抖音需要 Cookie 才能解析：桌面版在设置中选择浏览器读取游客 Cookie；"
+                "云端请联系管理员配置 DOUYIN_COOKIE"
+            )
+        elif "unsupported url" in lowered:
+            # 2026-08 起抖音把无 Cookie 短链 302 到首页壳页，等于需要游客 Cookie
+            result.need_login = True
+            result.message = (
+                "抖音对无 Cookie 请求已收紧（短链被重定向到首页）："
+                "请在桌面版设置中选择浏览器读取游客 Cookie，或云端配置 DOUYIN_COOKIE"
+            )
+            result.raw["error_type"] = "unsupported_url_no_cookie"
+            return result
         else:
             result.message = f"抖音解析失败：{msg[:200]}"
         result.raw["error_type"] = exc.__class__.__name__

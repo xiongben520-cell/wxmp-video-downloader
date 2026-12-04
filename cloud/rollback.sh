@@ -10,12 +10,20 @@ SERVICE_FILE="/etc/systemd/system/${SERVICE_NAME}.service"
 
 echo "==> 回滚开始"
 # 1) 恢复配置备份（存在才恢复）
-for f in "$PROJECT_DIR/cloud/deploy.sh" "$NGINX_CONF" "$SERVICE_FILE"; do
+for f in "$PROJECT_DIR/cloud/deploy.sh" "$NGINX_CONF" "$SERVICE_FILE" \
+         "/etc/nginx/sites-enabled/default.bak.wxmp"; do
   if [ -f "${f}.bak" ]; then
     cp "${f}.bak" "$f"
     echo "    已恢复 ${f}"
   fi
 done
+# 恢复 Ubuntu 默认站点（若被本部署禁用）
+UBUNTU_DEFAULT="/etc/nginx/sites-enabled/default"
+UBUNTU_BAK="/etc/nginx/default.bak.wxmp"
+if [ ! -f "$UBUNTU_DEFAULT" ] && [ -f "$UBUNTU_BAK" ]; then
+  sudo mv "$UBUNTU_BAK" "$UBUNTU_DEFAULT"
+  echo "    已恢复 Ubuntu 默认站点"
+fi
 
 # 2) 切回旧 venv（存在才切换）
 OLD_VENV="$PROJECT_DIR/.venv-cloud-old"

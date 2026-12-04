@@ -38,6 +38,7 @@ class ParseOptions:
 
     timeout: int = 20
     douyin_cookie: str = ""   # 仅失败降级时由用户提供，不落盘
+    cookie_browser: str = ""  # 抖音游客 Cookie 来源浏览器："chrome"/"edge"/"firefox"；空则不读
     wx_auth_path: str = ""    # 元宝 auth.json 目录；空则用 WX_CHANNELS_HOME/默认路径
     prefer_quality: str = ""  # 可选："h264" / "h265"
 
