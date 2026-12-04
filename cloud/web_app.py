@@ -24,7 +24,18 @@ from pathlib import Path
 from flask import Flask, Response, jsonify, render_template, request, stream_with_context
 
 from . import resolver
-from .config import CloudConfig
+from .config import ENGINE_VERSION, CloudConfig
+
+# 统一解析引擎（抖音/视频号/直链/小程序口令路由）。
+# 云端不装 mitmproxy，与引擎依赖（yt-dlp/wx-downloader）无 h11 冲突。
+try:
+    from engine import router as _engine_router
+    from engine.contracts import ParseOptions as _EngineParseOptions
+    from engine import wechat_channels as _engine_sph
+
+    ENGINE_AVAILABLE = True
+except Exception:  # noqa: BLE001 —— 引擎缺失时服务仍可起，/api/parse 给明确提示
+    ENGINE_AVAILABLE = False
 
 # 允许代理下载的 CDN 域名后缀（防开放代理滥用；可在环境变量扩展）
 BASE_ALLOWED_DOMAINS = {
@@ -63,10 +74,20 @@ def create_app(cfg: CloudConfig | None = None) -> Flask:
 
     @app.get("/api/health")
     def health():
+        video_ready = False
+        if ENGINE_AVAILABLE:
+            try:
+                video_ready = _engine_sph.auth_exists(
+                    _EngineParseOptions(wx_auth_path=cfg.wx_auth_path)
+                )
+            except Exception:  # noqa: BLE001
+                video_ready = False
         return jsonify({
             "ok": True,
             "service": "wxmp-video-downloader-cloud",
             "login_ready": cfg.login_ready,
+            "video_ready": video_ready,
+            "engine_version": ENGINE_VERSION if ENGINE_AVAILABLE else "unavailable",
             "time": datetime.now().isoformat(timespec="seconds"),
         })
 
@@ -76,24 +97,54 @@ def create_app(cfg: CloudConfig | None = None) -> Flask:
         source = str(payload.get("url", "")).strip()
         if not source:
             return jsonify({"ok": False, "message": "请输入链接或小程序口令"}), 400
-        result = resolver.parse(
-            source,
-            user_id=cfg.wx_user_id,
-            code=cfg.wx_code,
+
+        # analysis 实验通道：默认关闭，仅在显式开关 + 显式 engine 参数时走旧接口
+        if str(payload.get("engine", "")).lower() == "analysis":
+            if not cfg.analysis_enabled:
+                return jsonify({
+                    "ok": False,
+                    "message": "analysis 实验通道未启用（ANALYSIS_ENABLED=false）",
+                    "need_login": False,
+                }), 400
+            result = resolver.parse(
+                source,
+                user_id=cfg.wx_user_id,
+                code=cfg.wx_code,
+                timeout=int(payload.get("timeout", 20)),
+            )
+            return jsonify({
+                "ok": result.ok,
+                "message": result.message,
+                "need_login": result.need_login,
+                "source_url": result.source_url,
+                "media_urls": result.media_urls,
+                "api_status": result.api_status,
+                "kind": "analysis",
+            })
+
+        if not ENGINE_AVAILABLE:
+            return jsonify({
+                "ok": False,
+                "message": "解析引擎未安装（缺少 yt-dlp/wx-downloader），请检查部署",
+                "need_login": False,
+            }), 503
+
+        options = _EngineParseOptions(
             timeout=int(payload.get("timeout", 20)),
+            douyin_cookie=cfg.douyin_cookie,   # 服务端注入，绝不写日志
+            wx_auth_path=cfg.wx_auth_path,
+            prefer_quality=str(payload.get("quality", "") or ""),
         )
-        return jsonify({
-            "ok": result.ok,
-            "message": result.message,
-            "need_login": result.need_login,
-            "source_url": result.source_url,
-            "media_urls": result.media_urls,
-            "api_status": result.api_status,
-        })
+        result = _engine_router.parse(source, options)
+        return jsonify(result.to_dict())
 
     @app.post("/api/download")
     def api_download():
-        """流式代理下载真实媒体地址到浏览器本地。"""
+        """流式代理下载真实媒体地址到浏览器本地。
+
+        payload.headers 仅接受 Referer/User-Agent/Range 三个键（白名单），
+        其余一律忽略——防止任意请求头（尤其 Cookie）经公网 API 传递。
+        """
         payload = request.get_json(silent=True) or {}
         url = str(payload.get("url", "")).strip()
         filename = str(payload.get("filename", "")).strip()
@@ -102,11 +153,20 @@ def create_app(cfg: CloudConfig | None = None) -> Flask:
         if not _domain_allowed(url):
             return jsonify({"ok": False, "message": "该域名不在允许下载的白名单内"}), 403
 
-        req = urllib.request.Request(url, headers={
+        extra = payload.get("headers") or {}
+        if not isinstance(extra, dict):
+            extra = {}
+        req_headers = {
             "Referer": cfg.referer,
             "User-Agent": cfg.user_agent,
             "Accept": "*/*",
-        })
+        }
+        for key in ("Referer", "User-Agent", "Range"):
+            val = extra.get(key)
+            if isinstance(val, str) and val.strip():
+                req_headers[key] = val.strip()
+
+        req = urllib.request.Request(url, headers=req_headers)
 
         try:
             upstream = urllib.request.urlopen(req, timeout=30)
@@ -122,10 +182,15 @@ def create_app(cfg: CloudConfig | None = None) -> Flask:
             return jsonify({"ok": False, "message": "文件超过大小上限"}), 413
 
         if not filename:
+            title = str(payload.get("title", "")).strip()
+            title = "".join(c for c in title if c.isalnum() or c in "._-() ")[:60].strip()
             parsed = urllib.parse.urlparse(url)
-            base = Path(parsed.path).name or "video"
             ext = Path(parsed.path).suffix or ".mp4"
-            filename = f"{datetime.now().strftime('%Y%m%d_%H%M%S')}_{base}{ext}"
+            if title:
+                filename = f"{datetime.now().strftime('%Y%m%d_%H%M%S')}_{title}{ext}"
+            else:
+                base = Path(parsed.path).name or "video"
+                filename = f"{datetime.now().strftime('%Y%m%d_%H%M%S')}_{base}{ext}"
         safe_name = "".join(c for c in filename if c.isalnum() or c in "._-()").strip() or "video.mp4"
 
         def generate():

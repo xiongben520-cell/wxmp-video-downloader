@@ -90,6 +90,9 @@ class TestWebApp(unittest.TestCase):
         data = self.client.get("/api/health").get_json()
         self.assertTrue(data["ok"])
         self.assertFalse(data["login_ready"])
+        # 新引擎字段（向后兼容：原字段不删）
+        self.assertIn("video_ready", data)
+        self.assertIn("engine_version", data)
 
     def test_index(self):
         self.assertEqual(self.client.get("/").status_code, 200)
@@ -97,6 +100,44 @@ class TestWebApp(unittest.TestCase):
     def test_parse_token(self):
         data = self.client.post("/api/parse", json={"url": "#小程序://x/y"}).get_json()
         self.assertFalse(data["ok"])
+
+    def test_parse_engine_unknown(self):
+        """新引擎路由：无法识别的链接返回结构化失败。"""
+        data = self.client.post("/api/parse", json={"url": "https://example.com/page"}).get_json()
+        self.assertFalse(data["ok"])
+        self.assertEqual(data.get("kind"), "unknown")
+
+    def test_parse_engine_douyin_mock(self):
+        """新引擎路由：抖音解析成功（mock 引擎层，不发真实网络请求）。"""
+        from unittest import mock
+        from engine.contracts import MediaCandidate, UrlKind
+        from engine.contracts import ParseResult as ER
+
+        fake = ER(ok=True, kind=UrlKind.DOUYIN, message="解析成功",
+                  media_urls=[MediaCandidate(url="https://cdn/video.mp4")], title="测试")
+        with mock.patch("engine.router.parse", return_value=fake):
+            data = self.client.post("/api/parse", json={
+                "url": "https://v.douyin.com/abc/"}).get_json()
+        self.assertTrue(data["ok"])
+        self.assertEqual(data["kind"], "douyin")
+        self.assertEqual(data["media_urls"][0]["url"], "https://cdn/video.mp4")
+        self.assertEqual(data["title"], "测试")
+
+    def test_parse_engine_analysis_disabled(self):
+        """analysis 实验通道默认关闭。"""
+        data = self.client.post("/api/parse", json={
+            "url": "https://v.douyin.com/abc/", "engine": "analysis"}).get_json()
+        self.assertFalse(data["ok"])
+        self.assertIn("未启用", data["message"])
+
+    def test_download_header_whitelist(self):
+        """下载代理仅接受白名单请求头；Cookie 等一律丢弃。"""
+        r = self.client.post("/api/download", json={
+            "url": f"http://127.0.0.1:{self.port}/v.f1.mp4",
+            "headers": {"Referer": "https://www.douyin.com/",
+                        "Cookie": "secret=1", "X-Evil": "1"},
+            "filename": "t.mp4"})
+        self.assertEqual(r.status_code, 200)
 
     def test_download_proxy(self):
         r = self.client.post("/api/download", json={

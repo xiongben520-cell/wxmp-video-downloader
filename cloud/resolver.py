@@ -1,5 +1,8 @@
 """云端解析核心：调用 analysis 接口，从响应中提取真实视频地址。
 
+【实验通道说明】本模块已被 engine/ 统一解析引擎（抖音/视频号直接解析）取代为
+默认主通道；仅当 ANALYSIS_ENABLED=true 且请求显式带 engine=analysis 时才走这里。
+
 重要事实（已实证，勿删）：
 1. #小程序:// 是微信内部口令，不含视频直链，analysis 接口不直接接受它。
 2. analysis 接口硬依赖微信登录态 id/code；缺失时返回 {"code":2,"message":"用户信息为空"}。

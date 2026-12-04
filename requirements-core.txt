@@ -1,0 +1,6 @@
+# 桌面核心依赖（主进程：GUI + 统一解析引擎）
+# 注意：mitmproxy 与 wx-downloader 存在 h11 版本冲突，必须分开安装！
+PySide6>=6.6
+requests>=2.31
+yt-dlp>=2026.11.23
+wx-downloader==0.1.2

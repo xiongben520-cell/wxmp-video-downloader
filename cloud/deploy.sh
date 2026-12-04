@@ -22,21 +22,55 @@ if [ ! -f "$ENV_FILE" ]; then
   exit 1
 fi
 
-echo "==> [1/6] 安装系统依赖"
+echo "==> [1/6] 系统依赖（检测后按需补装，幂等）"
 if command -v apt-get >/dev/null 2>&1; then
-  sudo apt-get update -y
-  sudo apt-get install -y python3 python3-venv python3-pip nginx curl
+  MISSING=""
+  command -v python3 >/dev/null 2>&1 || MISSING="$MISSING python3"
+  dpkg -s python3-venv >/dev/null 2>&1 || MISSING="$MISSING python3-venv"
+  command -v pip3 >/dev/null 2>&1 || MISSING="$MISSING python3-pip"
+  command -v nginx >/dev/null 2>&1 || MISSING="$MISSING nginx"
+  command -v curl >/dev/null 2>&1 || MISSING="$MISSING curl"
+  if [ -n "$MISSING" ]; then
+    sudo apt-get update -y && sudo apt-get install -y $MISSING
+  else
+    echo "    系统依赖齐备，跳过安装"
+  fi
 elif command -v yum >/dev/null 2>&1; then
-  sudo yum install -y python3 python3-pip nginx curl
+  command -v python3 >/dev/null 2>&1 || sudo yum install -y python3
+  command -v pip3 >/dev/null 2>&1 || sudo yum install -y python3-pip
+  command -v nginx >/dev/null 2>&1 || sudo yum install -y nginx
+  command -v curl >/dev/null 2>&1 || sudo yum install -y curl
 else
   echo "未识别的包管理器（仅支持 apt-get/yum），请手动安装 python3/nginx。" >&2
   exit 1
 fi
 
-echo "==> [2/6] 创建虚拟环境并安装依赖"
+echo "==> [2/6] 创建虚拟环境并安装依赖（解析引擎与 Web 分开装，无 mitmproxy）"
 python3 -m venv "$VENV_DIR"
 "$VENV_DIR/bin/pip" install --upgrade pip
 "$VENV_DIR/bin/pip" install -r "$PROJECT_DIR/cloud/requirements-web.txt"
+"$VENV_DIR/bin/pip" install -r "$PROJECT_DIR/cloud/requirements-parse.txt"
+"$VENV_DIR/bin/pip" check || echo "警告：pip check 有冲突，请排查后再启动" >&2
+
+echo "==> [2.5/6] 元宝凭据 0600 注入校验（不读内容、不打印任何 Cookie）"
+AUTH_HOME="${WX_CHANNELS_HOME:-$HOME/.config/wx-channels}"
+AUTH_FILE="$AUTH_HOME/auth.json"
+if [ -f "$AUTH_FILE" ]; then
+  CURRENT_PERM=$(stat -c "%a" "$AUTH_FILE" 2>/dev/null || echo "?")
+  if [ "$CURRENT_PERM" != "600" ]; then
+    chmod 600 "$AUTH_FILE"
+    echo "    已将 auth.json 权限从 $CURRENT_PERM 修正为 600"
+  else
+    echo "    auth.json 存在且权限 600，视频号解析可用"
+  fi
+else
+  echo "警告：未找到 $AUTH_FILE，视频号解析将返回 need_login（服务仍可启动）" >&2
+fi
+CURRENT_ENV_PERM=$(stat -c "%a" "$ENV_FILE" 2>/dev/null || echo "?")
+if [ "$CURRENT_ENV_PERM" != "600" ]; then
+  chmod 600 "$ENV_FILE"
+  echo "    已将 .env 权限修正为 600"
+fi
 
 echo "==> [3/6] 配置 systemd 服务"
 SERVICE_FILE="/etc/systemd/system/${SERVICE_NAME}.service"
@@ -50,7 +84,7 @@ Type=simple
 User=$(whoami)
 WorkingDirectory=$PROJECT_DIR
 EnvironmentFile=$ENV_FILE
-ExecStart=$VENV_DIR/bin/gunicorn -w 2 -b 127.0.0.1:8000 --timeout 120 'cloud.web_app:create_app()'
+ExecStart=$VENV_DIR/bin/gunicorn -w 2 -b 127.0.0.1:8000 --timeout 180 'cloud.web_app:create_app()'
 Restart=on-failure
 RestartSec=5
 StandardOutput=journal
@@ -92,13 +126,13 @@ sudo nginx -t
 sudo systemctl restart nginx
 
 echo "==> [5/6] 健康检查"
-PUBLIC_IP=$(curl -s --max-time 5 http://169.254.169.254/latest/meta-data/public-ipv4 || true)
-if [ -n "$PUBLIC_IP" ]; then
-  echo "     ECS 公网 IP: $PUBLIC_IP"
-  echo "     访问: http://$PUBLIC_IP/"
-else
-  echo "     健康检查: $(curl -s http://127.0.0.1/api/health)"
+HEALTH=$(curl -fsS --max-time 8 http://127.0.0.1/api/health || echo "HEALTH_FAIL")
+echo "    /api/health: $HEALTH"
+if [ "$HEALTH" = "HEALTH_FAIL" ]; then
+  echo "错误：健康检查失败，请查看 journalctl -u $SERVICE_NAME -n 50" >&2
+  exit 1
 fi
+echo "    公网访问: http://<YOUR_SERVER_IP>/（或你的 ECS 公网 IP）"
 
 echo "==> [6/6] 完成"
 echo "服务已部署。浏览器访问 http://<ECS公网IP>/ 即可使用。"

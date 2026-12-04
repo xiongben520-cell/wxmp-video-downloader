@@ -17,6 +17,8 @@ from typing import Callable, Optional
 
 from PySide6.QtCore import Qt, QUrl, Slot
 from PySide6.QtGui import QDesktopServices
+
+from app.parser_bridge import LoginThread, ParserBridge
 from PySide6.QtWidgets import (
     QCheckBox,
     QDialog,
@@ -263,16 +265,22 @@ class MainWindow(QWidget):
         """构建① 分享链接区。"""
         group = QGroupBox("① 分享链接")
         self.link_edit = QLineEdit()
-        self.link_edit.setPlaceholderText("#小程序://...")
+        self.link_edit.setPlaceholderText("抖音/视频号分享链接，或 #小程序://...")
         btn_paste = QPushButton("粘贴链接")
         btn_paste.clicked.connect(self.paste_link)
 
+        self.btn_direct = QPushButton("🔗 直接解析")
+        self.btn_direct.setObjectName("btn_primary")
+        self.btn_login = QPushButton("视频号登录")
+        self.btn_login.setObjectName("btn_ghost")
         self.btn_init = QPushButton("一键初始化")
         self.btn_init.setObjectName("btn_primary")
         self.btn_start = QPushButton("▶ 开始监测")
         self.btn_start.setObjectName("btn_success")
         self.btn_stop = QPushButton("■ 停止")
         self.btn_stop.setObjectName("btn_danger")
+        self.btn_direct.clicked.connect(self.direct_parse)
+        self.btn_login.clicked.connect(self.login_channels)
         self.btn_init.clicked.connect(self.init_environment)
         self.btn_start.clicked.connect(self.start_monitor)
         self.btn_stop.clicked.connect(self.stop_monitor)
@@ -281,16 +289,23 @@ class MainWindow(QWidget):
         first.addWidget(self.link_edit)
         first.addWidget(btn_paste)
         second = QHBoxLayout()
-        second.addWidget(self.btn_init)
-        second.addWidget(self.btn_start)
-        second.addWidget(self.btn_stop)
-        second.addStretch(1)
+        second.addWidget(self.btn_direct)
+        second.addWidget(self.btn_login)
+        third = QHBoxLayout()
+        third.addWidget(self.btn_init)
+        third.addWidget(self.btn_start)
+        third.addWidget(self.btn_stop)
+        third.addStretch(1)
 
         layout = QVBoxLayout(group)
         layout.addLayout(first)
         layout.addLayout(second)
+        layout.addLayout(third)
         layout.addWidget(
-            QLabel("提示：请先在微信中打开并播放该视频；程序识别真实地址后会自动下载。")
+            QLabel(
+                "提示：抖音/视频号链接点[直接解析]即自动下载，无需播放；"
+                "#小程序:// 口令请点[一键初始化]后用抓包兜底（微信中播放一次）。"
+            )
         )
         return group
 
@@ -401,10 +416,75 @@ class MainWindow(QWidget):
             self.log("剪贴板为空。", "WARN")
             return
         self.link_edit.setText(text)
-        if not text.startswith("#小程序://"):
-            self.log("粘贴的内容不是 #小程序:// 链接，请确认。", "WARN")
+        if text.startswith("#小程序://"):
+            self.log("已粘贴小程序口令：请用[一键初始化]+抓包兜底。", "OK")
         else:
-            self.log("已粘贴分享链接。", "OK")
+            self.log("已粘贴链接，可点[直接解析]。", "OK")
+
+    @Slot()
+    def direct_parse(self) -> None:
+        """直接解析模式：粘贴抖音/视频号链接 → 引擎解析 → 自动下载。"""
+        text = self.link_edit.text().strip()
+        if not text:
+            self.log("请先粘贴链接。", "WARN")
+            return
+        if getattr(self, "_parse_bridge", None) is not None and self._parse_bridge.isRunning():
+            self.log("上一次解析仍在进行，请稍候。", "WARN")
+            return
+        from engine.contracts import ParseOptions
+
+        options = ParseOptions(prefer_quality=getattr(self.config, "prefer_quality", "") or "")
+        self._parse_bridge = ParserBridge(text, options, self)
+        self._parse_bridge.parsed.connect(self.on_parsed)
+        self._parse_bridge.parse_error.connect(lambda m: self.log(m, "ERROR"))
+        self._parse_bridge.start()
+        self.btn_direct.setEnabled(False)
+        self.log("正在直接解析链接…", "INFO")
+
+    @Slot(object)
+    def on_parsed(self, result: object) -> None:
+        """处理直接解析结果（运行于主线程）。"""
+        self.btn_direct.setEnabled(True)
+        from engine.contracts import ParseResult
+
+        if not isinstance(result, ParseResult):
+            return
+        if result.need_capture:
+            self.log(result.message, "WARN")
+            return
+        if not result.ok:
+            self.log(result.message, "ERROR" if not result.need_login else "WARN")
+            if result.need_login:
+                self.log("提示：视频号可点[视频号登录]扫码；抖音可在设置中提供 Cookie。", "INFO")
+            return
+
+        # 视频号直链候选 / 抖音媒体候选 → 自动下载（直链有有效期，立即下载）
+        candidates = list(result.media_urls)
+        if candidates:
+            self.log(f"{result.message}（候选 {len(candidates)} 个）", "OK")
+            for candidate in candidates:
+                self.start_download(candidate.url, headers=candidate.headers)
+        elif result.local_files:
+            self.log(f"{result.message}：{'、'.join(result.local_files)}", "OK")
+        else:
+            self.log(result.message, "WARN")
+
+    @Slot()
+    def login_channels(self) -> None:
+        """视频号扫码登录（弹出浏览器，阻塞子线程）。"""
+        if getattr(self, "_login_thread", None) is not None and self._login_thread.isRunning():
+            self.log("登录窗口已打开，请完成扫码。", "WARN")
+            return
+        self._login_thread = LoginThread(parent=self)
+        self._login_thread.login_done.connect(self._on_login_done)
+        self._login_thread.start()
+        self.log("正在打开元宝登录窗口，请用微信扫码…", "INFO")
+
+    @Slot(bool, str)
+    def _on_login_done(self, ok: bool, message: str) -> None:
+        self.log(message, "OK" if ok else "WARN")
+        if ok:
+            self.config.wx_logged_in = True
 
     @Slot()
     def init_environment(self) -> None:
@@ -526,14 +606,17 @@ class MainWindow(QWidget):
         self.table.setRowCount(0)
         self.log("拦截列表已清空。")
 
-    def start_download(self, url: str) -> None:
-        """创建并启动一个下载线程。"""
+    def start_download(self, url: str, headers: Optional[dict] = None) -> None:
+        """创建并启动一个下载线程。headers 非空时覆盖默认请求头。"""
         if not url:
             return
-        headers = build_headers(
+        merged = build_headers(
             self.config.header_referer, self.config.header_ua, self.config.use_range
         )
-        thread = DownloadThread(url, self.config.download_dir, headers, self)
+        for key, value in (headers or {}).items():
+            if value:  # 候选专属头（Referer/UA）覆盖默认值；空值忽略
+                merged[key] = value
+        thread = DownloadThread(url, self.config.download_dir, merged, self)
         row_widgets = self._make_download_row(url, thread)
         self._downloads[thread] = row_widgets
         thread.progress.connect(partial(self._on_progress, thread))

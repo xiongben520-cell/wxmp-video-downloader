@@ -1,12 +1,21 @@
 # 微信小程序视频下载器（wxmp-video-downloader）
 
-一个开源、本机自用的 GUI 工具：粘贴小程序分享链接，在微信中播放一次视频，程序自动识别真实媒体地址并下载到本地。
+一个开源的双端视频下载工具：
 
-> **重要说明（请先读）**：`#小程序://...` 分享链接本身不包含视频直链，外部程序无法直接解析播放。真实地址只在微信客户端播放时经网络产生。因此本工具的“自动”指的是：
+- **桌面版（Windows GUI）**：粘贴**抖音 / 视频号分享链接**，点[直接解析]即自动下载（无需在客户端播放）；`#小程序://` 口令仍走「一键初始化 + 抓包兜底」（微信中播放一次）。
+- **云端版（ECS Web）**：手机/电脑浏览器打开页面，粘贴链接直接解析下载，无需安装任何客户端。
+
+> **能力边界（如实说明）**：抖音分享链接（yt-dlp，无 Cookie 约 70% 成功率）与视频号分享链接（元宝登录态，需扫码一次）支持**粘贴即解析**；`#小程序://` 口令是微信内部协议、不含视频直链，**无法**直接解析，只能抓包兜底——程序不会伪造成功。
 >
-> 粘贴链接 → 一键初始化（安装根证书 + 设置系统代理 + 启动抓包）→ 你在微信中播放一次视频 → 程序识别真实地址 → 自动下载。
->
-> 程序**不会**、也**无法**凭分享链接凭空解析出视频。
+> 抖音 CDN 直链约 2 小时过期，解析成功后请立即下载。
+
+## v1.1.0 更新：直接解析引擎
+
+- 新增统一解析引擎 `engine/`：`parse(url) → ParseResult`，四类路由（抖音 / 视频号 / 小程序口令 / 媒体直链），任何异常都转结构化结果。
+- **抖音**：短链展开（移动端 UA）+ yt-dlp 原生 extractor（`app_name=douyin_web, aid=6383`）。
+- **视频号**：复用 [wx-downloader 0.1.2](https://github.com/QinGeneral/wx-downloader)（MIT + Commons Clause）的腾讯元宝登录态解析 `weixin.qq.com/sph/...`，无需微信客户端/抓包/系统代理。桌面版点[视频号登录]扫码一次；云端把 auth.json（0600）预置到服务器 `WX_CHANNELS_HOME` 目录。
+- **依赖隔离**：wx-downloader 与 mitmproxy 的 h11 版本冲突，桌面版拆为主程序（requirements-core.txt，含解析引擎）+ 独立抓包子程序 `wxmp-sniffer.exe`（requirements-sniffer.txt），后者仅小程序口令兜底时按需拉起。
+- **安全门禁**：`tools/security_scan.py`（9 项扫描 + 白名单 + 脱敏报告）+ `SECURITY_CHECKLIST.md` 人工清单，**双重门禁全过才允许 git push**。
 
 ## 与原型项目的关系 / 出处（Attribution）
 
@@ -17,6 +26,7 @@
 | WechatVideoSniffer（xuncv） | https://github.com/xuncv/WechatVideoSniffer | 原型思路：Windows 系统代理 + 根证书 MITM 拦截微信视频流量、URL 过滤去重、抓包后下载 |
 | WechatVideoSniffer2.0（kanadeblisst00） | https://github.com/kanadeblisst00/WechatVideoSniffer2.0 | 增强思路：按进程（WeChatAppEx.exe）捕获、响应体递归解析真实地址、视频解密思路 |
 | 看雪论坛 · 视频号视频解密分析 | https://bbs.kanxue.com/thread-279740-1.htm | 理解加密视频（WxIsaac64 密钥流 XOR）原理；本项目当前仅支持明文 HLS，未集成该解密 |
+| wx-downloader（QinGeneral） | https://github.com/QinGeneral/wx-downloader | 视频号直接解析：本项目 engine/wechat_channels.py 复用其元宝登录态库接口（wx_channels_cli），许可 MIT + Commons Clause |
 
 > 原型使用 **aardio + FiddlerCore4**。FiddlerCore4 是商业授权组件，不适合开源分发，因此本项目改用 **Python + mitmproxy（MIT 协议）+ PySide6（LGPL/GPL 兼容）** 完全重写。
 

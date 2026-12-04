@@ -1,3 +1,5 @@
-mitmproxy>=10,<11
-PySide6>=6.6
-requests>=2.31
+# 桌面版依赖（兼容入口）= 主进程核心依赖
+# 注意：mitmproxy 已拆到 requirements-sniffer.txt（h11 版本冲突，不可同环境安装）
+#   - 主进程（GUI + 直接解析引擎）：本文件
+#   - 抓包子进程（可选，小程序口令兜底）：requirements-sniffer.txt
+-r requirements-core.txt

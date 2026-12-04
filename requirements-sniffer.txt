@@ -1,0 +1,3 @@
+# 抓包子进程依赖（wxmp-sniffer.exe 专用，与主进程隔离）
+# mitmproxy 要求 h11<=0.14；勿与 requirements-core.txt 混装于同一环境
+mitmproxy>=10,<11

@@ -67,6 +67,8 @@ class AppConfig:
     use_range: bool = True
     auto_download: bool = True
     cert_installed: bool = False
+    wx_logged_in: bool = False      # 视频号元宝登录态状态（只存布尔，不存凭据）
+    prefer_quality: str = ""        # 视频号画质偏好：h264 / h265
 
     def to_dict(self) -> dict[str, Any]:
         """转换为可 JSON 序列化的字典。"""

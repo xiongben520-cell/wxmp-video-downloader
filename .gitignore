@@ -10,9 +10,18 @@ __pycache__/
 venv/
 env/
 
-# 敏感配置（绝不入库）
+# 敏感配置与凭据（绝不入库）
 .env
 cloud/.env
+auth.json
+*.auth.json
+douyin_cookies.txt
+.secrets/
+*.pem
+*.key
+*.p12
+*.pfx
+security_report.json
 
 # PyInstaller 构建产物
 build/

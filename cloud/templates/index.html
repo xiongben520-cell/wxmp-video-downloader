@@ -58,24 +58,23 @@
 <body>
 <div class="wrap">
   <header>
-    <h1>小程序视频解析下载</h1>
-    <span class="badge {% if login_ready %}ok{% else %}warn{% endif %}">
-      {% if login_ready %}● 服务就绪{% else %}● 登录态未配置{% endif %}
-    </span>
+    <h1>视频解析下载</h1>
+    <span class="badge ok" id="badgeEngine">● 引擎检测中</span>
+    <span class="badge warn" id="badgeSph" style="display:none;">● 视频号未登录</span>
   </header>
 
   <div class="card">
     <h2>① 粘贴链接</h2>
-    <label for="url">视频页链接（http/https）或小程序分享口令</label>
-    <input type="text" id="url" placeholder="粘贴从微信分享的视频页链接，或 #小程序://... 口令" autocomplete="off">
+    <label for="url">抖音 / 视频号分享链接（支持口令文本），或媒体直链</label>
+    <input type="text" id="url" placeholder="粘贴抖音分享链接、视频号链接（weixin.qq.com/sph/...）或视频直链" autocomplete="off">
     <div class="row">
       <button id="btnParse">解析</button>
       <button id="btnPaste" class="ghost">粘贴剪贴板</button>
       <button id="btnClear" class="ghost">清空</button>
     </div>
     <div class="hint">
-      说明：<code>#小程序://</code> 口令本身不含视频地址，若在微信中打开视频后分享的是这种口令，
-      请在微信内点「分享 → 复制链接」取得视频页链接；解析成功即可下载到本机。
+      支持：<b>抖音</b>分享链接（v.douyin.com/...）、<b>视频号</b>分享链接（weixin.qq.com/sph/...）、媒体直链 —— 粘贴后直接解析，无需在客户端播放。<br>
+      <code>#小程序://</code> 口令不含视频直链，无法直接解析（会给出提示）；直链约 2 小时内有效，解析后请立即下载。
     </div>
     <div id="msg"></div>
   </div>
@@ -97,6 +96,25 @@ const msg = $('#msg');
 const results = $('#results');
 const resultCard = $('#resultCard');
 let parsedUrls = [];
+let parsedTitle = '';
+
+// 页面加载时查询引擎与登录态
+(async () => {
+  try {
+    const h = await (await fetch('/api/health')).json();
+    const b = $('#badgeEngine');
+    if (h.engine_version && h.engine_version !== 'unavailable') {
+      b.textContent = '● 引擎就绪';
+      b.className = 'badge ok';
+    } else {
+      b.textContent = '● 引擎不可用';
+      b.className = 'badge warn';
+    }
+    const s = $('#badgeSph');
+    if (h.video_ready) { s.style.display = 'none'; }
+    else { s.style.display = ''; s.textContent = '● 视频号未登录'; }
+  } catch (e) { /* 静默 */ }
+})();
 
 function showMsg(text, kind) {
   msg.textContent = text;
@@ -124,6 +142,7 @@ $('#btnClear').addEventListener('click', () => {
   results.innerHTML = '';
   resultCard.style.display = 'none';
   parsedUrls = [];
+  parsedTitle = '';
   showMsg('', '');
   msg.className = '';
 });
@@ -135,6 +154,7 @@ $('#btnParse').addEventListener('click', async () => {
   results.innerHTML = '';
   resultCard.style.display = 'none';
   parsedUrls = [];
+  parsedTitle = '';
   showMsg('正在解析，请稍候…', 'warn');
   try {
     const resp = await fetch('/api/parse', {
@@ -142,11 +162,21 @@ $('#btnParse').addEventListener('click', async () => {
       body: JSON.stringify({url})
     });
     const data = await resp.json();
+    if (!resp.ok) {
+      showMsg(data.message || '解析失败', data.need_login ? 'warn' : 'err');
+      return;
+    }
+    if (data.need_capture) {
+      // 小程序口令：明确告知无法直接解析
+      showMsg(data.message, 'warn');
+      return;
+    }
     if (!data.ok) {
       showMsg(data.message || '解析失败', data.need_login ? 'warn' : 'err');
       return;
     }
-    parsedUrls = data.media_urls || [];
+    parsedUrls = (data.media_urls || []).map(u => (typeof u === 'string') ? {url: u} : u);
+    parsedTitle = data.title || '';
     if (!parsedUrls.length) { showMsg('解析成功但未发现可下载地址', 'warn'); return; }
     showMsg(data.message, 'ok');
     resultCard.style.display = 'block';
@@ -154,8 +184,8 @@ $('#btnParse').addEventListener('click', async () => {
       const li = document.createElement('li');
       const span = document.createElement('span');
       span.className = 'url';
-      span.textContent = u;
-      span.title = u;
+      span.textContent = u.url;
+      span.title = u.url;
       const btn = document.createElement('button');
       btn.textContent = '下载';
       btn.addEventListener('click', () => download(u));
@@ -170,12 +200,13 @@ $('#btnParse').addEventListener('click', async () => {
   }
 });
 
-async function download(mediaUrl) {
+async function download(candidate) {
+  const mediaUrl = (typeof candidate === 'string') ? candidate : candidate.url;
   showMsg('准备下载…', 'warn');
   try {
     const resp = await fetch('/api/download', {
       method: 'POST', headers: {'Content-Type':'application/json'},
-      body: JSON.stringify({url: mediaUrl})
+      body: JSON.stringify({url: mediaUrl, title: parsedTitle, headers: candidate.headers || {}})
     });
     if (!resp.ok) {
       const d = await resp.json().catch(() => ({}));

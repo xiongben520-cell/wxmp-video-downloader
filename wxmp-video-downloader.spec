@@ -1,28 +1,26 @@
 # -*- mode: python ; coding: utf-8 -*-
-"""PyInstaller 构建配置：onedir 模式，打包 mitmproxy + PySide6 应用。
+"""PyInstaller 构建配置（主进程）：GUI + 统一解析引擎，onedir 模式。
 
 要点：
-- mitmproxy 动态导入多，用 collect_submodules 收全子模块（排除 test）
-- mitmproxy_rs / mitmproxy_windows 是 Rust 扩展（.pyd），用 collect_all 连同二进制一起收
-- onedir 而非 onefile：mitmproxy 有原生扩展与运行时证书目录，onedir 更稳、启动更快
-- 排除 QtWebEngine / tkinter 等未使用的大块，减小体积
+- 主进程含 PySide6 + yt-dlp + wx-downloader + engine/（h11>=0.16 依赖集）
+- 不再收集 mitmproxy（h11<=0.14 冲突）；抓包兜底由独立 wxmp-sniffer.exe 提供
+- yt-dlp 动态导入 extractor，交给 pyinstaller-hooks-contrib 的 yt_dlp hook 处理
+- onedir 模式：启动快、原生扩展稳定
 """
 
-from PyInstaller.utils.hooks import collect_all, collect_submodules
+from PyInstaller.utils.hooks import collect_submodules
 
 hiddenimports = []
 binaries = []
 datas = []
 
-# mitmproxy 子模块（动态加载较多，显式收全；排除 test 测试包）
-hiddenimports += [m for m in collect_submodules("mitmproxy") if ".test" not in m]
+# 统一解析引擎与视频号 CLI 库
+hiddenimports += ["engine", "engine.contracts", "engine.router", "engine.douyin",
+                  "engine.wechat_channels", "engine.direct", "engine.mini_token"]
+hiddenimports += collect_submodules("wx_channels_cli")
 
-# Rust 原生扩展：连同 .pyd 二进制一起收集
-for _pkg in ("mitmproxy_rs", "mitmproxy_windows"):
-    _d, _b, _h = collect_all(_pkg)
-    datas.extend(_d)
-    binaries.extend(_b)
-    hiddenimports.extend(_h)
+# yt-dlp 提取器（动态加载，显式收全）
+hiddenimports += collect_submodules("yt_dlp.extractor")
 
 # 常见漏项
 hiddenimports += [
@@ -44,6 +42,7 @@ a = Analysis(
     excludes=[
         "tkinter",
         "pytest",
+        "mitmproxy",
         "PySide6.QtWebEngineCore",
         "PySide6.QtWebEngineWidgets",
         "PySide6.QtPdf",
