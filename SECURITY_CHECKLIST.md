@@ -13,13 +13,13 @@
 
 ## 人工确认项
 
-1. **阿里云 AK**：AK 仅存在于本机 DPAPI 加密归档（`<LOCAL_SECRET_REDACTED>`）与进程内存；代码、文档、日志、聊天记录零明文。若曾在对话中明文出现，须提醒用户在阿里云控制台**轮换该 AK**。
+1. **云平台凭据（AK 等）**：任何云平台 AK/密钥不得进入本仓库——代码、文档、日志、聊天记录零明文；本机凭据仅存放于加密归档，且应用进程不接触。若曾在对话中明文出现，须提醒用户在对应平台控制台**轮换该 AK**。
    - ☐ 确认
-2. **元宝登录态（视频号 Cookie）**：auth.json 仅存在于用户本机家目录 / ECS 服务账号家目录（0600）；只经 0600 的 `cloud/.env`（EnvironmentFile）注入路径；仓库、日志、`raw` 字段零明文。
+2. **元宝登录态（视频号 Cookie）**：auth.json 仅存在于用户本机家目录 / 服务器服务账号家目录（0600）；只经 0600 的 `cloud/.env`（EnvironmentFile）注入路径；仓库、日志、`raw` 字段零明文。
    - ☐ 确认
 3. **抖音 Cookie**：`DOUYIN_COOKIE` 仅经环境变量注入、服务端内存使用；未写入仓库/测试夹具/日志。
    - ☐ 确认
-4. **网络边界**：`/api/download` 域名白名单未被放宽；`MAX_DOWNLOAD_BYTES`/`MAX_CONTENT_LENGTH` 上限保留；`/api/download` 请求头白名单（Referer/User-Agent/Range）未被突破；ECS 安全组仅放行必要端口。
+4. **网络边界**：`/api/download` 域名白名单未被放宽；`MAX_DOWNLOAD_BYTES`/`MAX_CONTENT_LENGTH` 上限保留；`/api/download` 请求头白名单（Referer/User-Agent/Range）未被突破；部署者自行收紧服务器防火墙/安全组。
    - ☐ 确认
 5. **依赖隔离**：云端 venv 未安装 mitmproxy（无 h11 冲突）；requirements 拆分正确；`pip check` 通过。
    - ☐ 确认

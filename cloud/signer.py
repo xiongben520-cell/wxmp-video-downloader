@@ -3,7 +3,7 @@
 来源：小程序 wx190fd86261c66fe7 的 utils/encrypt.js 与 utils/request.js。
 该 MD5 的初始向量被改写（非标准 MD5），逐字复刻已与原始 JS 验证一致。
 
-本模块自包含，不依赖 <LOCAL_PATH_REDACTED> 下的逆向脚本，便于部署到 ECS。
+本模块自包含，不依赖外部逆向脚本，便于部署到任意 Linux 服务器。
 """
 
 from __future__ import annotations

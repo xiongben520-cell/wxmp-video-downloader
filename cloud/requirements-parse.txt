@@ -1,6 +1,6 @@
-# 云端解析引擎依赖（ECS 部署：Flask 服务 + 直接解析引擎）
+# 版本说明：部分 Linux 发行版（如 Ubuntu 22.04）默认 Python 3.10，yt-dlp>=2026.10.26 要求 Python>=3.11，
 # 云端绝不安装 mitmproxy（h11 冲突），抓包兜底只在桌面版提供
-# 版本说明：ECS Ubuntu 22.04 为 Python 3.10，yt-dlp>=2026.10.26 要求 Python>=3.11，
+# 版本说明：部分 Linux 发行版（如 Ubuntu 22.04）默认 Python 3.10，yt-dlp>=2026.10.26 要求 Python>=3.11，
 # 故云端上限锁定 2026.10.21（Douyin extractor 特性完整满足本项目需要）；
 # 本地 3.11 环境不受此上限约束（requirements-core.txt 不设上限）。
 yt-dlp>=2026.10.21,<2026.10.26

@@ -1,42 +1,23 @@
-# Python 缓存
+.engram/
+ARCH_DESIGN_direct_parse.md
+QA测试计划.md
+QA验证报告.md
+
+# Python 构建产物
 __pycache__/
 *.py[cod]
-*.egg-info/
-.pytest_cache/
+dist/
+build/
+*.spec.bak
 
 # 虚拟环境
-.venv/
-.venv-cloud/
-venv/
-env/
+.venv*/
+venv*/
 
-# 敏感配置与凭据（绝不入库）
-.env
+# 敏感配置
 cloud/.env
-auth.json
-*.auth.json
-douyin_cookies.txt
-.secrets/
-*.pem
-*.key
-*.p12
-*.pfx
-security_report.json
-
-# PyInstaller 构建产物
-build/
-dist/
-*.manifest
-
-# 本机配置与下载数据
-*.log
-downloads/
-config.json
-
-# 打包分发 zip（发布到 GitHub Releases，不进仓库）
-*.zip
+.env
 
 # 系统文件
 .DS_Store
 Thumbs.db
-desktop.ini

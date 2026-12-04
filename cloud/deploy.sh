@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# 阿里云 ECS（Linux）一键部署脚本 —— 在 ECS 上以具备 sudo 权限的用户执行。
+# Linux 服务器（云主机/自托管均可）一键部署脚本 —— 在服务器上以具备 sudo 权限的用户执行。
 # 用法：bash deploy.sh
 #
 # 前置条件：
 #   1. 已把整个项目上传到 ECS（例如 /opt/wxmp-video-downloader）
 #   2. 已在项目根目录创建 cloud/.env（参考 cloud/.env.example 填写）
 #   3. 安全组已放行 80（HTTP）；若用 HTTPS 还需 443
-#   4. 强烈建议用 ECS 绑定的 RAM 角色访问阿里云 API，不要长期 AK 落盘
+#   4. 本项目代码不需要任何云平台 AK/密钥；请用云平台 RAM 角色等最小权限方式管理你的服务器
 
 set -euo pipefail
 
@@ -140,10 +140,10 @@ if [ "$HEALTH" = "HEALTH_FAIL" ]; then
   echo "错误：健康检查失败，请查看 journalctl -u $SERVICE_NAME -n 50" >&2
   exit 1
 fi
-echo "    公网访问: http://<YOUR_SERVER_IP>/（或你的 ECS 公网 IP）"
+echo "    公网访问: http://<你的服务器公网IP或域名>/（部署完成后用此地址访问）"
 
 echo "==> [6/6] 完成"
-echo "服务已部署。浏览器访问 http://<ECS公网IP>/ 即可使用。"
+echo "服务已部署。浏览器访问 http://<你的服务器公网IP或域名>/ 即可使用。"
 echo "常用命令："
 echo "  查看日志: journalctl -u $SERVICE_NAME -f"
 echo "  重启服务: sudo systemctl restart $SERVICE_NAME"
