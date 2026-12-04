@@ -1,0 +1,28 @@
+# Python 缓存
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+
+# 虚拟环境
+.venv/
+venv/
+env/
+
+# PyInstaller 构建产物
+build/
+dist/
+*.manifest
+
+# 本机配置与下载数据
+*.log
+downloads/
+config.json
+
+# 打包分发 zip（发布到 GitHub Releases，不进仓库）
+*.zip
+
+# 系统文件
+.DS_Store
+Thumbs.db
+desktop.ini
