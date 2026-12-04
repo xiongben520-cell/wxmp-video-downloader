@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>小程序视频解析下载 · 云端</title>
+<style>
+  :root {
+    --bg:#1e1e1e; --panel:#252526; --alt:#2d2d30; --border:#3c3c40;
+    --text:#d4d4d4; --muted:#9d9d9d; --accent:#0e639c; --accent-h:#1177bb;
+    --success:#2e7d5b; --danger:#a12626; --good:#4ec9b0; --bad:#f44747;
+  }
+  * { box-sizing:border-box; }
+  body {
+    margin:0; background:var(--bg); color:var(--text);
+    font-family:"Microsoft YaHei UI","PingFang SC",sans-serif; font-size:14px;
+    line-height:1.6;
+  }
+  .wrap { max-width:860px; margin:0 auto; padding:22px 16px 60px; }
+  header { display:flex; align-items:center; gap:12px; flex-wrap:wrap; margin-bottom:18px; }
+  h1 { font-size:20px; margin:0; color:var(--good); }
+  .badge { padding:3px 10px; border-radius:12px; font-size:12px; border:1px solid var(--border); }
+  .badge.ok { color:var(--good); border-color:var(--good); }
+  .badge.warn { color:#e8c07d; border-color:#e8c07d; }
+  .card { background:var(--panel); border:1px solid var(--border); border-radius:8px; padding:16px; margin-bottom:16px; }
+  .card h2 { font-size:15px; margin:0 0 12px; color:var(--good); }
+  label { display:block; color:var(--muted); margin-bottom:6px; font-size:13px; }
+  input[type=text] {
+    width:100%; background:var(--alt); border:1px solid var(--border); border-radius:5px;
+    color:var(--text); padding:10px 12px; font-size:14px; outline:none;
+  }
+  input[type=text]:focus { border-color:var(--accent-h); }
+  .row { display:flex; gap:10px; margin-top:12px; flex-wrap:wrap; }
+  button {
+    background:var(--accent); color:#fff; border:0; border-radius:5px;
+    padding:10px 20px; font-size:14px; font-weight:700; cursor:pointer;
+  }
+  button:hover { background:var(--accent-h); }
+  button:disabled { background:#444; color:#888; cursor:not-allowed; }
+  button.ghost { background:var(--alt); border:1px solid var(--border); color:var(--text); font-weight:400; }
+  button.ghost:hover { background:#3a3a3e; }
+  .hint { color:var(--muted); font-size:12px; margin-top:10px; }
+  #msg { margin-top:12px; padding:10px 12px; border-radius:5px; display:none; white-space:pre-wrap; word-break:break-all; }
+  #msg.ok { background:#1d3b2f; color:var(--good); display:block; }
+  #msg.err { background:#3b1d1d; color:var(--bad); display:block; }
+  #msg.warn { background:#3b321d; color:#e8c07d; display:block; }
+  ul.results { list-style:none; padding:0; margin:0; }
+  ul.results li {
+    background:var(--alt); border:1px solid var(--border); border-radius:5px;
+    padding:10px 12px; margin-bottom:8px; display:flex; gap:10px; align-items:center;
+    flex-wrap:wrap;
+  }
+  .url { flex:1; min-width:200px; word-break:break-all; font-size:12px; color:var(--muted); }
+  footer { color:var(--muted); font-size:12px; margin-top:24px; text-align:center; }
+  a { color:var(--accent-h); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>小程序视频解析下载</h1>
+    <span class="badge {% if login_ready %}ok{% else %}warn{% endif %}">
+      {% if login_ready %}● 服务就绪{% else %}● 登录态未配置{% endif %}
+    </span>
+  </header>
+
+  <div class="card">
+    <h2>① 粘贴链接</h2>
+    <label for="url">视频页链接（http/https）或小程序分享口令</label>
+    <input type="text" id="url" placeholder="粘贴从微信分享的视频页链接，或 #小程序://... 口令" autocomplete="off">
+    <div class="row">
+      <button id="btnParse">解析</button>
+      <button id="btnPaste" class="ghost">粘贴剪贴板</button>
+      <button id="btnClear" class="ghost">清空</button>
+    </div>
+    <div class="hint">
+      说明：<code>#小程序://</code> 口令本身不含视频地址，若在微信中打开视频后分享的是这种口令，
+      请在微信内点「分享 → 复制链接」取得视频页链接；解析成功即可下载到本机。
+    </div>
+    <div id="msg"></div>
+  </div>
+
+  <div class="card" id="resultCard" style="display:none;">
+    <h2>② 解析结果</h2>
+    <ul class="results" id="results"></ul>
+  </div>
+
+  <footer>
+    开源项目 · 仅用于下载你有权访问的内容 ·
+    <a href="https://github.com/xiongben520-cell/wxmp-video-downloader" target="_blank" rel="noopener">源码与出处</a>
+  </footer>
+</div>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const msg = $('#msg');
+const results = $('#results');
+const resultCard = $('#resultCard');
+let parsedUrls = [];
+
+function showMsg(text, kind) {
+  msg.textContent = text;
+  msg.className = kind;
+}
+
+function setLoading(on) {
+  const b = $('#btnParse');
+  b.disabled = on;
+  b.textContent = on ? '解析中…' : '解析';
+}
+
+$('#btnPaste').addEventListener('click', async () => {
+  try {
+    const text = await navigator.clipboard.readText();
+    if (text) { $('#url').value = text.trim(); showMsg('已粘贴剪贴板内容', 'ok'); }
+    else showMsg('剪贴板为空', 'warn');
+  } catch (e) {
+    showMsg('无法读取剪贴板，请手动粘贴（Ctrl+V）', 'warn');
+  }
+});
+
+$('#btnClear').addEventListener('click', () => {
+  $('#url').value = '';
+  results.innerHTML = '';
+  resultCard.style.display = 'none';
+  parsedUrls = [];
+  showMsg('', '');
+  msg.className = '';
+});
+
+$('#btnParse').addEventListener('click', async () => {
+  const url = $('#url').value.trim();
+  if (!url) { showMsg('请先粘贴链接', 'warn'); return; }
+  setLoading(true);
+  results.innerHTML = '';
+  resultCard.style.display = 'none';
+  parsedUrls = [];
+  showMsg('正在解析，请稍候…', 'warn');
+  try {
+    const resp = await fetch('/api/parse', {
+      method: 'POST', headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({url})
+    });
+    const data = await resp.json();
+    if (!data.ok) {
+      showMsg(data.message || '解析失败', data.need_login ? 'warn' : 'err');
+      return;
+    }
+    parsedUrls = data.media_urls || [];
+    if (!parsedUrls.length) { showMsg('解析成功但未发现可下载地址', 'warn'); return; }
+    showMsg(data.message, 'ok');
+    resultCard.style.display = 'block';
+    parsedUrls.forEach((u, i) => {
+      const li = document.createElement('li');
+      const span = document.createElement('span');
+      span.className = 'url';
+      span.textContent = u;
+      span.title = u;
+      const btn = document.createElement('button');
+      btn.textContent = '下载';
+      btn.addEventListener('click', () => download(u));
+      li.appendChild(span);
+      li.appendChild(btn);
+      results.appendChild(li);
+    });
+  } catch (e) {
+    showMsg('请求失败：' + e, 'err');
+  } finally {
+    setLoading(false);
+  }
+});
+
+async function download(mediaUrl) {
+  showMsg('准备下载…', 'warn');
+  try {
+    const resp = await fetch('/api/download', {
+      method: 'POST', headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({url: mediaUrl})
+    });
+    if (!resp.ok) {
+      const d = await resp.json().catch(() => ({}));
+      showMsg(d.message || ('下载失败 HTTP ' + resp.status), 'err');
+      return;
+    }
+    const cd = resp.headers.get('Content-Disposition') || '';
+    let name = 'video.mp4';
+    const m = cd.match(/filename="?([^";]+)"?/);
+    if (m) name = m[1];
+    const blob = await resp.blob();
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    showMsg('已下载：' + name, 'ok');
+  } catch (e) {
+    showMsg('下载失败：' + e, 'err');
+  }
+}
+</script>
+</body>
+</html>

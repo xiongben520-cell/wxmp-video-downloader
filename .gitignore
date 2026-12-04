@@ -6,8 +6,13 @@ __pycache__/
 
 # 虚拟环境
 .venv/
+.venv-cloud/
 venv/
 env/
+
+# 敏感配置（绝不入库）
+.env
+cloud/.env
 
 # PyInstaller 构建产物
 build/
