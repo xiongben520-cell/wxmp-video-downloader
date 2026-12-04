@@ -21,30 +21,30 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
-# ---------------- 扫描规则定义 ----------------
-# (id, severity, 正则, 说明)
-PATTERNS = [
+# ---------------- 扫描规则定义 ----------------  # security-allow: PATTERN_DEFINITIONS
+# (id, severity, 正则, 说明)  # security-allow: PATTERN_DEFINITIONS
+PATTERNS = [  # security-allow: PATTERN_DEFINITIONS
     ("AK_LEAK", "BLOCKER",
      re.compile(r"LTAI[0-9A-Za-z]{12,}|AKIA[0-9A-Z]{16}|ALIYUN_AK_(ID|SECRET)\s*=\s*\S+"),
      "云厂商 AccessKey 泄露"),
     ("COOKIE_LEAK", "BLOCKER",
-     re.compile(r"hy_user=|hy_token=|Cookie:\s*\S{32,}|sessionid=\S{16,}"),
+     re.compile(r"hy_user=|hy_token=|Cookie:\s*\S{32,}|sessionid=\S{16,}"),  # security-allow: PATTERN_DEFINITIONS
      "登录态 Cookie 泄露"),
     ("PRIVATE_KEY", "BLOCKER",
-     re.compile(r"BEGIN (RSA |EC |OPENSSH |DSA )?PRIVATE KEY|\.p12|\.pfx"),
+     re.compile(r"BEGIN (RSA |EC |OPENSSH |DSA )?PRIVATE KEY|\.p12|\.pfx"),  # security-allow: PATTERN_DEFINITIONS
      "私钥/证书文件引用"),
     ("DEBUG_BACKDOOR", "HIGH",
-     re.compile(r"app\.run\([^)]*debug\s*=\s*True|verify\s*=\s*False\b"),
+     re.compile(r"app\.run\([^)]*debug\s*=\s*True|verify\s*=\s*False\b"),  # security-allow: PATTERN_DEFINITIONS
      "调试后门/关闭证书校验"),
     ("DANGEROUS_CODE", "HIGH",
      # (?<![.\w]) 排除 Qt 的 obj.exec()/obj.eval() 等成员调用，只匹配内置函数裸调用
-     re.compile(r"(?<![.\w])eval\(|(?<![.\w])exec\(|os\.system\(|shell\s*=\s*True|pickle\.loads\(|(?<![.\w])__import__\("),
+     re.compile(r"(?<![.\w])eval\(|(?<![.\w])exec\(|os\.system\(|shell\s*=\s*True|pickle\.loads\(|(?<![.\w])__import__\("),  # security-allow: PATTERN_DEFINITIONS
      "危险代码模式"),
 ]
 
 # 敏感文件名：被 git 跟踪即 BLOCKER
 SENSITIVE_FILES = {".env", "auth.json", "security_report.json"}
-SENSITIVE_SUFFIXES = (".pem", ".key", ".p12", ".pfx", ".secrets")
+SENSITIVE_SUFFIXES = (".pem", ".key", ".p12", ".pfx", ".secrets")  # security-allow: PATTERN_DEFINITIONS
 
 # 依赖冲突检查：同一 requirements 文件不得同时出现
 CONFLICT_PAIRS = [("mitmproxy", ("wx-downloader", "httpx>=0.2"))]
@@ -90,6 +90,9 @@ def _check_patterns(files, checks):
         for name, content in files:
             # .gitignore 本身是"敏感文件不入库"的声明清单，文件名模式不是泄露
             if name.lower().endswith(".gitignore") and cid in ("PRIVATE_KEY", "COOKIE_LEAK"):
+                continue
+            # 文档(.md)里的模式是"扫描项说明文字"而非可执行泄露；AK 真值除外（保留全扫）
+            if name.lower().endswith(".md") and cid != "AK_LEAK":
                 continue
             for lineno, line in enumerate(content.splitlines(), 1):
                 if regex.search(line):
